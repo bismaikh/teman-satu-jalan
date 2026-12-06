@@ -105,7 +105,8 @@ function doPost(e) {
     var statusBayar = isDp ? "BELUM LUNAS (H-7)" : "LUNAS";
 
     // Upload bukti transfer ke Google Drive jika data gambar/file (Base64) dikirim
-    var buktiLinkFormula = data.buktiTransferFileName || "Struk QRIS Terlampir";
+    var buktiText = data.buktiTransferFileName || "Struk QRIS Terlampir";
+    var buktiFileUrl = "";
     var buktiPreviewFormula = "-";
     var hasImagePreview = false;
 
@@ -125,18 +126,19 @@ function doPost(e) {
         if (uploadRes && uploadRes.fileUrl) {
           var isPdf = (data.buktiTransferMimeType || "").toLowerCase().indexOf("pdf") !== -1 ||
                       (data.buktiTransferFileName || "").toLowerCase().indexOf(".pdf") !== -1;
-          var labelLink = isPdf ? "📄 Lihat Bukti (PDF)" : "🖼️ Lihat Bukti Transfer";
-          buktiLinkFormula = '=HYPERLINK("' + uploadRes.fileUrl + '", "' + labelLink + '")';
+          buktiText = isPdf ? "📄 Lihat Bukti (PDF)" : "🖼️ Lihat Bukti Transfer";
+          buktiFileUrl = uploadRes.fileUrl;
 
           if (!isPdf && uploadRes.thumbnailUrl) {
-            buktiPreviewFormula = '=IMAGE("' + uploadRes.thumbnailUrl + '", 1)';
+            // 1 argumen saja (default mode = 1 / fit ke sel) agar bebas error pemisah koma/titik-koma di semua bahasa Spreadsheet
+            buktiPreviewFormula = '=IMAGE("' + uploadRes.thumbnailUrl + '")';
             hasImagePreview = true;
           } else if (isPdf) {
             buktiPreviewFormula = "File PDF (Klik Link)";
           }
         }
       } catch (uploadErr) {
-        buktiLinkFormula = (data.buktiTransferFileName || "Struk QRIS") + " (Gagal upload Drive: " + uploadErr.message + ")";
+        buktiText = (data.buktiTransferFileName || "Struk QRIS") + " (Gagal upload Drive: " + uploadErr.message + ")";
       }
     }
 
@@ -176,7 +178,7 @@ function doPost(e) {
           (data.pengalamanTrek || "-") + " • " + (data.intensitasOlahraga || "-"), // Kolom 21: Pengalaman & Fisik
           data.kontakDaruratNama || "",                           // Kolom 22: Kontak Darurat
           "'" + (data.kontakDaruratHp || ""),                     // Kolom 23: No. HP Darurat
-          buktiLinkFormula,                                       // Kolom 24: Link Bukti Transfer
+          buktiText,                                              // Kolom 24: Link Bukti Transfer (RichText URL dipasang di bawah)
           isLeader ? buktiPreviewFormula : "Lihat PIC"            // Kolom 25: Preview Gambar Bukti
         ];
         newRows.push(row);
@@ -185,6 +187,17 @@ function doPost(e) {
       // Tulis sekaligus untuk kecepatan maksimal
       var targetRange = sheet.getRange(startRow, 1, newRows.length, newRows[0].length);
       targetRange.setValues(newRows);
+
+      // Pasang clickable hyperlink RichText di kolom 24 (bebas error locale koma/titik-koma)
+      if (buktiFileUrl) {
+        var richLink = SpreadsheetApp.newRichTextValue()
+          .setText(buktiText)
+          .setLinkUrl(buktiFileUrl)
+          .build();
+        for (var rIdx = 0; rIdx < newRows.length; rIdx++) {
+          sheet.getRange(startRow + rIdx, 24).setRichTextValue(richLink);
+        }
+      }
 
       // Terapkan styling baris yang rapi & estetik
       formatDataRows(sheet, startRow, newRows.length, hasImagePreview);
@@ -762,6 +775,15 @@ function parseNominal(val) {
 // =============================================================================
 // 8. HELPER UPLOAD BUKTI TRANSFER KE GOOGLE DRIVE & PREVIEW DI SPREADSHEET
 // =============================================================================
+// Jalankan fungsi ini SEKALI saja di Editor Apps Script (pilih di dropdown > klik Run)
+// untuk memunculkan pop-up izin akses Google Drive!
+function otorisasiGoogleDrive() {
+  var folderName = "Bukti Transfer - Teman Satu Jalan";
+  var folders = DriveApp.getFoldersByName(folderName);
+  var folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(folderName);
+  Logger.log("Izin Google Drive aktif! Folder siap: " + folder.getUrl());
+}
+
 function simpanBuktiTransferKeDrive(base64Data, mimeType, fileName, kodeRegistrasi, namaPic) {
   var folderName = "Bukti Transfer - Teman Satu Jalan";
   var folders = DriveApp.getFoldersByName(folderName);
