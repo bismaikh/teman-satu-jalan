@@ -1234,6 +1234,94 @@
       }
     }
 
+    .manual-ticket-box {
+      margin-top: 12px;
+      padding: 14px 16px;
+      border-radius: var(--radius-md);
+      background: var(--ok-bg);
+      border: 1.5px solid var(--primary);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      animation: qrisReveal 0.25s ease;
+    }
+
+    .manual-ticket-box.hide {
+      display: none !important;
+    }
+
+    .manual-ticket-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .manual-ticket-subtotal {
+      font-family: var(--font-display);
+      font-size: 1rem;
+      font-weight: 800;
+      color: var(--primary);
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+
+    .manual-ticket-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn-qty-step {
+      width: 40px;
+      height: 40px;
+      border-radius: var(--radius-sm);
+      border: 1.5px solid var(--primary);
+      background: var(--card);
+      color: var(--ink);
+      font-size: 1.25rem;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s ease;
+    }
+
+    .btn-qty-step:hover {
+      background: var(--primary);
+      color: var(--primary-ink);
+    }
+
+    #manualTicketCount {
+      width: 84px;
+      height: 40px;
+      text-align: center;
+      font-family: var(--font-display);
+      font-size: 1.1rem;
+      font-weight: 800;
+      padding: 6px 8px;
+      border: 1.5px solid var(--primary);
+      border-radius: var(--radius-sm);
+      background: var(--card);
+      color: var(--ink);
+    }
+
+    .manual-ticket-unit {
+      font-size: 0.85rem;
+      color: var(--ink-secondary);
+    }
+
+    .manual-ticket-hint {
+      font-size: 0.78rem;
+      color: var(--ink-secondary);
+      line-height: 1.45;
+    }
+
     .tk {
       position: relative;
       display: block;
@@ -3433,6 +3521,25 @@
             </div>
             <!-- Ticket container rendered dynamically by selected event -->
             <div class="tickets" id="ticketsContainer"></div>
+
+            <!-- Input Jumlah Tiket Manual (Muncul saat memilih paket 5+ Orang / Lovetrail Squad Plus) -->
+            <div class="manual-ticket-box hide" id="manualTicketBox">
+              <div class="manual-ticket-head">
+                <label for="manualTicketCount" style="margin-bottom:0; color:var(--ink); font-weight:800;">
+                  🎟️ Masukkan Jumlah Tiket / Peserta (Min. 5 Orang)
+                </label>
+                <span class="manual-ticket-subtotal" id="manualTicketSubtotal">Rp 775.000</span>
+              </div>
+              <div class="manual-ticket-controls">
+                <button type="button" class="btn-qty-step" id="btnQtyMinus" aria-label="Kurangi jumlah tiket">−</button>
+                <input type="number" id="manualTicketCount" min="5" max="50" value="5" inputmode="numeric" aria-label="Jumlah tiket rombongan">
+                <button type="button" class="btn-qty-step" id="btnQtyPlus" aria-label="Tambah jumlah tiket">+</button>
+                <span class="manual-ticket-unit">Orang × <b id="manualTicketUnitPrice">Rp 155.000</b></span>
+              </div>
+              <div class="manual-ticket-hint">
+                Ketik langsung jumlah tiket (contoh: 6, 8, 10, dst.) atau gunakan tombol − / +. Kartu data peserta &amp; nominal QRIS otomatis menyesuaikan.
+              </div>
+            </div>
             <p class="err">Pilih salah satu paket trekking.</p>
           </div>
 
@@ -4614,28 +4721,136 @@
           radio.addEventListener("change", function () {
             mark($("tkbox"), true);
             var target = parseInt(this.dataset.defaultCount, 10) || 1;
-            var cards = explorerContainer.querySelectorAll(".explorer-card");
-
-            if (cards.length === 0) {
-              for (var i = 1; i <= target; i++) {
-                explorerContainer.appendChild(createExplorerCard(i));
-              }
-            } else if (cards.length < target) {
-              for (var j = cards.length + 1; j <= target; j++) {
-                explorerContainer.appendChild(createExplorerCard(j));
-              }
-            } else if (cards.length > target) {
-              for (var k = cards.length - 1; k >= target; k--) {
-                cards[k].remove();
-              }
+            var manualInput = $("manualTicketCount");
+            var pkgObj = evt.packages.find(function (p) { return p.value === radio.value; });
+            if (pkgObj && pkgObj.perPerson && manualInput) {
+              var minVal = pkgObj.minCount || 5;
+              var curManual = parseInt(manualInput.value, 10);
+              target = (!isNaN(curManual) && curManual >= minVal) ? Math.min(curManual, 50) : minVal;
+              manualInput.min = minVal;
+              manualInput.value = target;
             }
-            renumberCards();
-            updateQrisAmountDisplay();
+            setExplorerCardCount(target);
+            syncManualTicketBox();
           });
         });
 
+        syncManualTicketBox();
         updateQrisAmountDisplay();
       }
+
+      function setExplorerCardCount(target) {
+        var safeTarget = Math.max(1, Math.min(50, parseInt(target, 10) || 1));
+        var cards = explorerContainer.querySelectorAll(".explorer-card");
+
+        if (cards.length === 0) {
+          for (var i = 1; i <= safeTarget; i++) {
+            explorerContainer.appendChild(createExplorerCard(i));
+          }
+        } else if (cards.length < safeTarget) {
+          for (var j = cards.length + 1; j <= safeTarget; j++) {
+            explorerContainer.appendChild(createExplorerCard(j));
+          }
+        } else if (cards.length > safeTarget) {
+          for (var k = cards.length - 1; k >= safeTarget; k--) {
+            cards[k].remove();
+          }
+        }
+        renumberCards();
+        updateQrisAmountDisplay();
+      }
+
+      function syncManualTicketBox() {
+        var box = $("manualTicketBox");
+        var input = $("manualTicketCount");
+        var subtotalEl = $("manualTicketSubtotal");
+        var unitPriceEl = $("manualTicketUnitPrice");
+        if (!box) return;
+
+        var ticket = getSelectedTicket();
+        var evt = currentEventKey ? EVENTS_DATA[currentEventKey] : null;
+        var pkg = (ticket && evt && evt.packages)
+          ? evt.packages.find(function (p) { return p.value === ticket.value; })
+          : null;
+
+        if (pkg && pkg.perPerson) {
+          box.classList.remove("hide");
+          var minVal = pkg.minCount || 5;
+          var currentCards = (typeof explorerContainer !== "undefined" && explorerContainer)
+            ? explorerContainer.querySelectorAll(".explorer-card").length
+            : minVal;
+          var effectiveCount = Math.max(currentCards, minVal);
+          if (input && document.activeElement !== input) {
+            input.min = minVal;
+            input.value = effectiveCount;
+          }
+          if (unitPriceEl) unitPriceEl.textContent = "Rp " + pkg.price.toLocaleString("id-ID");
+          if (subtotalEl) subtotalEl.textContent = "Rp " + (pkg.price * effectiveCount).toLocaleString("id-ID");
+        } else {
+          box.classList.add("hide");
+        }
+      }
+
+      // Listener untuk input jumlah tiket manual (Lovetrail Squad Plus 5+ Orang)
+      (function bindManualTicketControls() {
+        var input = $("manualTicketCount");
+        var btnMinus = $("btnQtyMinus");
+        var btnPlus = $("btnQtyPlus");
+        if (!input) return;
+
+        function getMinQty() {
+          var minAttr = parseInt(input.min, 10);
+          return isNaN(minAttr) ? 5 : minAttr;
+        }
+
+        function applyManualQty(val, enforceClamp) {
+          var minVal = getMinQty();
+          var parsed = parseInt(val, 10);
+          if (isNaN(parsed)) {
+            if (enforceClamp) {
+              input.value = minVal;
+              setExplorerCardCount(minVal);
+              syncManualTicketBox();
+            }
+            return;
+          }
+          if (enforceClamp) {
+            parsed = Math.max(minVal, Math.min(50, parsed));
+            input.value = parsed;
+          } else {
+            if (parsed < minVal) return;
+            if (parsed > 50) {
+              parsed = 50;
+              input.value = 50;
+            }
+          }
+          setExplorerCardCount(parsed);
+          syncManualTicketBox();
+        }
+
+        input.addEventListener("input", function () {
+          applyManualQty(this.value, false);
+        });
+        input.addEventListener("change", function () {
+          applyManualQty(this.value, true);
+        });
+        input.addEventListener("blur", function () {
+          applyManualQty(this.value, true);
+        });
+
+        if (btnMinus) {
+          btnMinus.addEventListener("click", function () {
+            var cur = parseInt(input.value, 10) || getMinQty();
+            applyManualQty(cur - 1, true);
+          });
+        }
+        if (btnPlus) {
+          btnPlus.addEventListener("click", function () {
+            var cur = parseInt(input.value, 10) || getMinQty();
+            applyManualQty(cur + 1, true);
+          });
+        }
+      })();
 
       // ==========================================
       // SKEMA PEMBAYARAN: LUNAS vs DP (50%)
@@ -4983,6 +5198,7 @@
           card.remove();
           renumberCards();
           updateQrisAmountDisplay();
+          syncManualTicketBox();
         }
       };
 
@@ -4992,6 +5208,7 @@
         explorerContainer.appendChild(newCard);
         renumberCards();
         updateQrisAmountDisplay();
+        syncManualTicketBox();
         newCard.scrollIntoView({ behavior: "smooth", block: "center" });
       });
 
@@ -5479,6 +5696,8 @@
 
         // 5. Pastikan semua radio dan pilihan tidak tercentang
         document.querySelectorAll('input[name="tk"]').forEach(function (r) { r.checked = false; });
+        if ($("manualTicketCount")) $("manualTicketCount").value = 5;
+        if ($("manualTicketBox")) $("manualTicketBox").classList.add("hide");
         document.querySelectorAll('input[name="transportasi"]').forEach(function (r) { r.checked = false; });
         document.querySelectorAll('input[name="pengalamanTrek"]').forEach(function (r) { r.checked = false; });
         document.querySelectorAll('input[name="intensitasOlahraga"]').forEach(function (r) { r.checked = false; });
