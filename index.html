@@ -5039,8 +5039,92 @@
 
       var isSubmitting = false;
 
+      // Helper kompresi & konversi file bukti transfer (JPG/PNG/PDF) ke Base64 untuk Google Drive
+      function prepareBuktiTransferFile(file) {
+        return new Promise(function (resolve) {
+          if (!file) {
+            resolve(null);
+            return;
+          }
+
+          var isImage = file.type && file.type.indexOf("image/") === 0;
+          var reader = new FileReader();
+
+          reader.onerror = function () {
+            resolve(null);
+          };
+
+          reader.onload = function (ev) {
+            var dataUrl = ev.target.result;
+            if (!isImage) {
+              // PDF atau file non-gambar: kirim langsung sebagai Base64
+              var rawBase64 = dataUrl.indexOf(",") !== -1 ? dataUrl.split(",")[1] : dataUrl;
+              resolve({
+                fileName: file.name,
+                mimeType: file.type || "application/pdf",
+                base64: rawBase64
+              });
+              return;
+            }
+
+            // Gambar: kompres & perkecil dimensi maks 1280px agar upload ke Google Drive cepat & ringan
+            var img = new Image();
+            img.onerror = function () {
+              var fallbackBase64 = dataUrl.indexOf(",") !== -1 ? dataUrl.split(",")[1] : dataUrl;
+              resolve({
+                fileName: file.name,
+                mimeType: file.type || "image/jpeg",
+                base64: fallbackBase64
+              });
+            };
+            img.onload = function () {
+              try {
+                var maxDim = 1280;
+                var w = img.width;
+                var h = img.height;
+                if (w > maxDim || h > maxDim) {
+                  if (w > h) {
+                    h = Math.round((h * maxDim) / w);
+                    w = maxDim;
+                  } else {
+                    w = Math.round((w * maxDim) / h);
+                    h = maxDim;
+                  }
+                }
+                var canvas = document.createElement("canvas");
+                canvas.width = w;
+                canvas.height = h;
+                var ctx = canvas.getContext("2d");
+                ctx.fillStyle = "#ffffff";
+                ctx.fillRect(0, 0, w, h);
+                ctx.drawImage(img, 0, 0, w, h);
+
+                var compressedDataUrl = canvas.toDataURL("image/jpeg", 0.8);
+                var base64Str = compressedDataUrl.split(",")[1];
+                var outName = file.name.replace(/\.[^.]+$/, "") + ".jpg";
+                resolve({
+                  fileName: outName,
+                  mimeType: "image/jpeg",
+                  base64: base64Str
+                });
+              } catch (canvasErr) {
+                var fallbackBase64 = dataUrl.indexOf(",") !== -1 ? dataUrl.split(",")[1] : dataUrl;
+                resolve({
+                  fileName: file.name,
+                  mimeType: file.type || "image/jpeg",
+                  base64: fallbackBase64
+                });
+              }
+            };
+            img.src = dataUrl;
+          };
+
+          reader.readAsDataURL(file);
+        });
+      }
+
       // Submit Handler
-      $("f").addEventListener("submit", function (e) {
+      $("f").addEventListener("submit", async function (e) {
         e.preventDefault();
         if (isSubmitting) return;
         var isValid = true;
@@ -5267,21 +5351,38 @@
           console.warn("Storage warning:", err);
         }
 
-        // 1. KIRIM & SIMPAN DATA KE GOOGLE SPREADSHEET
-        // 1. KIRIM & SIMPAN DATA KE GOOGLE SPREADSHEET (OTOMATIS DI LATAR BELAKANG)
+        // 1. KIRIM & SIMPAN DATA + BUKTI TRANSFER KE GOOGLE SPREADSHEET & GOOGLE DRIVE
         var scriptUrl = getGoogleSheetUrl();
         if (scriptUrl) {
-          fetch(scriptUrl, {
-            method: "POST",
-            mode: "no-cors",
-            cache: "no-cache",
-            headers: {
-              "Content-Type": "text/plain;charset=utf-8"
-            },
-            body: JSON.stringify(payload)
-          }).catch(function (err) {
+          var selectedProofFile = (fileInput && fileInput.files && fileInput.files.length > 0) ? fileInput.files[0] : null;
+          var encodedProof = null;
+          if (selectedProofFile) {
+            if (submitBtn) {
+              submitBtn.innerHTML = '<span>⏳ Mengunggah Bukti Transfer & Menyimpan Data...</span>';
+            }
+            encodedProof = await prepareBuktiTransferFile(selectedProofFile);
+          }
+
+          var payloadToSend = Object.assign({}, payload);
+          if (encodedProof && encodedProof.base64) {
+            payloadToSend.buktiTransferFileName = encodedProof.fileName;
+            payloadToSend.buktiTransferMimeType = encodedProof.mimeType;
+            payloadToSend.buktiTransferBase64 = encodedProof.base64;
+          }
+
+          try {
+            await fetch(scriptUrl, {
+              method: "POST",
+              mode: "no-cors",
+              cache: "no-cache",
+              headers: {
+                "Content-Type": "text/plain;charset=utf-8"
+              },
+              body: JSON.stringify(payloadToSend)
+            });
+          } catch (err) {
             console.warn("Background spreadsheet sync notice:", err);
-          });
+          }
         }
 
         // 2. PERBARUI KARTU AJAKAN GRUP DI HALAMAN SUKSES

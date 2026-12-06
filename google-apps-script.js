@@ -104,6 +104,45 @@ function doPost(e) {
     var isDp = skema.indexOf("DP") !== -1 || sisaAngka > 0;
     var statusBayar = isDp ? "BELUM LUNAS (H-7)" : "LUNAS";
 
+    // Upload bukti transfer ke Google Drive jika data gambar/file (Base64) dikirim
+    var buktiLinkFormula = data.buktiTransferFileName || "Struk QRIS Terlampir";
+    var buktiPreviewFormula = "-";
+    var hasImagePreview = false;
+
+    if (data.buktiTransferBase64) {
+      try {
+        var leaderNama = (data.explorers && data.explorers.length > 0 && data.explorers[0].nama)
+          ? data.explorers[0].nama
+          : "Peserta";
+        var uploadRes = simpanBuktiTransferKeDrive(
+          data.buktiTransferBase64,
+          data.buktiTransferMimeType || "image/jpeg",
+          data.buktiTransferFileName || "bukti-transfer.jpg",
+          data.kodeRegistrasi || ("TSJ-" + timestamp.getTime()),
+          leaderNama
+        );
+
+        if (uploadRes && uploadRes.fileUrl) {
+          var isPdf = (data.buktiTransferMimeType || "").toLowerCase().indexOf("pdf") !== -1 ||
+                      (data.buktiTransferFileName || "").toLowerCase().indexOf(".pdf") !== -1;
+          var labelLink = isPdf ? "📄 Lihat Bukti (PDF)" : "🖼️ Lihat Bukti Transfer";
+          buktiLinkFormula = '=HYPERLINK("' + uploadRes.fileUrl + '", "' + labelLink + '")';
+
+          if (!isPdf && uploadRes.thumbnailUrl) {
+            buktiPreviewFormula = '=IMAGE("' + uploadRes.thumbnailUrl + '", 1)';
+            hasImagePreview = true;
+          } else if (isPdf) {
+            buktiPreviewFormula = "File PDF (Klik Link)";
+          }
+        }
+      } catch (uploadErr) {
+        buktiLinkFormula = (data.buktiTransferFileName || "Struk QRIS") + " (Gagal upload Drive: " + uploadErr.message + ")";
+      }
+    }
+
+    // Pastikan kolom ke-25 (Preview Bukti) sudah tersedia di sheet lama
+    pastikanKolomPreviewBukti(sheet);
+
     // Masukkan setiap anggota petualang ke dalam baris tabel
     if (data.explorers && data.explorers.length > 0) {
       var startRow = sheet.getLastRow() + 1;
@@ -137,7 +176,8 @@ function doPost(e) {
           (data.pengalamanTrek || "-") + " • " + (data.intensitasOlahraga || "-"), // Kolom 21: Pengalaman & Fisik
           data.kontakDaruratNama || "",                           // Kolom 22: Kontak Darurat
           "'" + (data.kontakDaruratHp || ""),                     // Kolom 23: No. HP Darurat
-          data.buktiTransferFileName || "Struk QRIS Terlampir"    // Kolom 24: Bukti Transfer
+          buktiLinkFormula,                                       // Kolom 24: Link Bukti Transfer
+          isLeader ? buktiPreviewFormula : "Lihat PIC"            // Kolom 25: Preview Gambar Bukti
         ];
         newRows.push(row);
       });
@@ -147,7 +187,7 @@ function doPost(e) {
       targetRange.setValues(newRows);
 
       // Terapkan styling baris yang rapi & estetik
-      formatDataRows(sheet, startRow, newRows.length);
+      formatDataRows(sheet, startRow, newRows.length, hasImagePreview);
     }
 
     return ContentService.createTextOutput(JSON.stringify({
@@ -220,7 +260,7 @@ function buatTabDataPeserta(doc) {
     sheet.clear();
 
     // BARIS 1: BANNER JUDUL RESMI
-    sheet.getRange("A1:X1").merge()
+    sheet.getRange("A1:Y1").merge()
       .setValue("🌲 TEMAN SATU JALAN (MOESLIM SPORT CLUB) — MASTER DATABASE PENDAFTARAN & ROSTER PETUALANG")
       .setFontFamily("Arial")
       .setFontSize(12)
@@ -232,7 +272,7 @@ function buatTabDataPeserta(doc) {
     sheet.setRowHeight(1, 38);
 
     // BARIS 2: PANDUAN WARNA (LEGEND PILL)
-    sheet.getRange("A2:X2").merge()
+    sheet.getRange("A2:Y2").merge()
       .setValue("💡 PANDUAN STATUS:  [HIJAU] Lunas (100%)  •  [KUNING/AMBER] DP (50%) Wajib Pelunasan Maks. H-7  •  [MERAH MUDA] Ada Catatan Medis Khusus")
       .setFontFamily("Arial")
       .setFontSize(8.5)
@@ -267,7 +307,8 @@ function buatTabDataPeserta(doc) {
       "Pengalaman & Fisik",
       "Nama Kontak Darurat",
       "No. HP Darurat",
-      "Bukti Transfer QRIS"
+      "Bukti Transfer QRIS",
+      "Preview Gambar Bukti"
     ];
 
     var headerRange = sheet.getRange(3, 1, 1, headers.length);
@@ -311,7 +352,8 @@ function buatTabDataPeserta(doc) {
       150,  // Pengalaman & Fisik
       150,  // Kontak Darurat
       130,  // HP Darurat
-      160   // Bukti Transfer
+      165,  // Bukti Transfer (Link)
+      130   // Preview Gambar Bukti
     ];
     for (var c = 0; c < widths.length; c++) {
       sheet.setColumnWidth(c + 1, widths[c]);
@@ -325,8 +367,9 @@ function buatTabDataPeserta(doc) {
 }
 
 // Format baris data baru agar rapi, memiliki border halus & number format mata uang
-function formatDataRows(sheet, startRow, rowCount) {
-  var range = sheet.getRange(startRow, 1, rowCount, 24);
+function formatDataRows(sheet, startRow, rowCount, hasImagePreview) {
+  var totalCols = 25;
+  var range = sheet.getRange(startRow, 1, rowCount, totalCols);
   range.setFontFamily("Arial")
     .setFontSize(9)
     .setVerticalAlignment("middle");
@@ -344,6 +387,7 @@ function formatDataRows(sheet, startRow, rowCount) {
   sheet.getRange(startRow, 9, rowCount, 2).setHorizontalAlignment("center").setFontWeight("bold"); // Status & Peran
   sheet.getRange(startRow, 13, rowCount, 3).setHorizontalAlignment("center"); // Gender, Usia, WA
   sheet.getRange(startRow, 23, rowCount, 1).setHorizontalAlignment("center"); // HP Darurat
+  sheet.getRange(startRow, 24, rowCount, 2).setHorizontalAlignment("center"); // Bukti Transfer & Preview
 
   // Border abu-abu halus antar sel
   range.setBorder(true, true, true, true, true, true, "#e2e8f0", SpreadsheetApp.BorderStyle.SOLID);
@@ -351,9 +395,11 @@ function formatDataRows(sheet, startRow, rowCount) {
   // Pewarnaan baris selang-seling (Zebra striping)
   for (var i = 0; i < rowCount; i++) {
     var currentRow = startRow + i;
-    sheet.setRowHeight(currentRow, 26);
+    // Baris PIC (i === 0) dibuat lebih tinggi jika ada thumbnail bukti transfer agar gambar terlihat jelas
+    var rowHeight = (hasImagePreview && i === 0) ? 72 : 26;
+    sheet.setRowHeight(currentRow, rowHeight);
     var bg = (currentRow % 2 === 0) ? "#ffffff" : "#f7faf6";
-    sheet.getRange(currentRow, 1, 1, 24).setBackground(bg);
+    sheet.getRange(currentRow, 1, 1, totalCols).setBackground(bg);
   }
 }
 
@@ -664,29 +710,30 @@ function isiDataSimulasi() {
   }
 
   // Siapkan data simulasi rombongan
+  pastikanKolomPreviewBukti(sheet);
   var sampleRows = [
     // Rombongan 1: Vol 7 Lovetrail Couple (DP 50%)
     [
       1, "TMN1JLN-V7-1011", new Date(), "Vol 7 — Curug Panjang", "Lovetrail Couple (400K)", "DP (50%)", 200000, 200000, "BELUM LUNAS (H-7)",
       "Petualang 1 (PIC)", "Ahmad Fauzi", "Suami / Ayah (Ketua)", "Ikhwan", "Dewasa (32 Th)", "'+6281288889999", "ahmad.fauzi@gmail.com", "-",
-      "Jakarta Selatan", "Kendaraan Pribadi", "Langsung ke Bukit Waruwangi (06.00 WIB)", "Pernah • Rutin", "Siti Rahma", "'+6281299998888", "struk-dp-fauzi.jpg"
+      "Jakarta Selatan", "Kendaraan Pribadi", "Langsung ke Bukit Waruwangi (06.00 WIB)", "Pernah • Rutin", "Siti Rahma", "'+6281299998888", "struk-dp-fauzi.jpg", "-"
     ],
     [
       2, "TMN1JLN-V7-1011", new Date(), "Vol 7 — Curug Panjang", "Lovetrail Couple (400K)", "DP (50%)", 0, 0, "BELUM LUNAS (H-7)",
       "Petualang 2", "Siti Rahma", "Istri / Ibu", "Akhwat", "Dewasa (29 Th)", "'+6281299998888", "-", "Alergi Dingin Ringan",
-      "Jakarta Selatan", "Kendaraan Pribadi", "Langsung ke Bukit Waruwangi (06.00 WIB)", "Pernah • Rutin", "Ahmad Fauzi", "'+6281288889999", "struk-dp-fauzi.jpg"
+      "Jakarta Selatan", "Kendaraan Pribadi", "Langsung ke Bukit Waruwangi (06.00 WIB)", "Pernah • Rutin", "Ahmad Fauzi", "'+6281288889999", "struk-dp-fauzi.jpg", "Lihat PIC"
     ],
     // Rombongan 2: Vol 7 Lovetrail Single (Lunas 100%)
     [
       3, "TMN1JLN-V7-2022", new Date(), "Vol 7 — Curug Panjang", "Lovetrail Single (200K)", "Lunas (100%)", 200000, 0, "LUNAS",
       "Petualang 1 (PIC)", "Muhammad Rizky", "Ikhwan (Ketua)", "Ikhwan", "Pemuda (24 Th)", "'+6285711223344", "rizky.adv@gmail.com", "-",
-      "Tangerang", "Konvoi Tol Cilegon", "Konvoi Rest Area Tol Cilegon Timur (04.45 WIB)", "Sering Trekking • Rutin", "Bapak Hendra", "'+6281233445566", "bukti-lunas-rizky.png"
+      "Tangerang", "Konvoi Tol Cilegon", "Konvoi Rest Area Tol Cilegon Timur (04.45 WIB)", "Sering Trekking • Rutin", "Bapak Hendra", "'+6281233445566", "bukti-lunas-rizky.png", "-"
     ],
     // Rombongan 3: Vol 6 Lovetrail Squad Family (Lunas 100%)
     [
       4, "TMN1JLN-V6-3033", new Date(), "Vol 6 — Curug Lewibumi", "Lovetrail Squad Family (630K)", "Lunas (100%)", 630000, 0, "LUNAS",
       "Petualang 1 (PIC)", "Hendrawan Pratama", "Suami / Ayah (Ketua)", "Ikhwan", "Dewasa (38 Th)", "'+6281377889900", "hendra.pratama@outlook.com", "-",
-      "Serang, Banten", "Kendaraan Pribadi", "Kadubereum (06.00 WIB)", "Pemula • Cukup Aktif", "Rina Marlina", "'+6281366778899", "transfer-bca-hendra.pdf"
+      "Serang, Banten", "Kendaraan Pribadi", "Kadubereum (06.00 WIB)", "Pemula • Cukup Aktif", "Rina Marlina", "'+6281366778899", "transfer-bca-hendra.pdf", "-"
     ]
   ];
 
@@ -710,4 +757,53 @@ function parseNominal(val) {
   if (!val) return 0;
   var digits = val.toString().replace(/[^0-9]/g, "");
   return digits ? parseInt(digits, 10) : 0;
+}
+
+// =============================================================================
+// 8. HELPER UPLOAD BUKTI TRANSFER KE GOOGLE DRIVE & PREVIEW DI SPREADSHEET
+// =============================================================================
+function simpanBuktiTransferKeDrive(base64Data, mimeType, fileName, kodeRegistrasi, namaPic) {
+  var folderName = "Bukti Transfer - Teman Satu Jalan";
+  var folders = DriveApp.getFoldersByName(folderName);
+  var folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(folderName);
+
+  // Bersihkan prefix data URL jika ada
+  var cleanBase64 = base64Data.indexOf(",") !== -1 ? base64Data.split(",")[1] : base64Data;
+  var decodedBytes = Utilities.base64Decode(cleanBase64);
+
+  // Buat nama file yang rapi: KODE_NAMA_FILENAME
+  var safePic = (namaPic || "Peserta").toString().replace(/[^a-zA-Z0-9_-]/g, "_").substring(0, 30);
+  var safeFile = (fileName || "bukti.jpg").toString().replace(/[^a-zA-Z0-9._-]/g, "_");
+  var finalFileName = kodeRegistrasi + "_" + safePic + "_" + safeFile;
+
+  var blob = Utilities.newBlob(decodedBytes, mimeType || "image/jpeg", finalFileName);
+  var file = folder.createFile(blob);
+
+  // Atur akses agar panitia bisa langsung melihat gambar dari Spreadsheet
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+
+  var fileId = file.getId();
+  return {
+    fileId: fileId,
+    fileUrl: file.getUrl(),
+    thumbnailUrl: "https://drive.google.com/thumbnail?id=" + fileId + "&sz=w400"
+  };
+}
+
+// Pastikan sheet lama (yang sebelumnya 24 kolom) otomatis punya header kolom 25 (Preview Gambar Bukti)
+function pastikanKolomPreviewBukti(sheet) {
+  if (!sheet) return;
+  var headerCell = sheet.getRange(3, 25);
+  if (!headerCell.getValue()) {
+    headerCell.setValue("Preview Gambar Bukti")
+      .setFontFamily("Arial")
+      .setFontSize(9.5)
+      .setFontWeight("bold")
+      .setFontColor("#ffffff")
+      .setBackground("#1e3a2b")
+      .setHorizontalAlignment("center")
+      .setVerticalAlignment("middle")
+      .setWrap(true);
+    sheet.setColumnWidth(25, 130);
+  }
 }
