@@ -586,14 +586,15 @@ function buatTabDashboard(docInstance) {
     ["Single (1 Orang)", "=COUNTIF('👥 Data Peserta'!E4:E, \"*Single*\")", "=SUMIF('👥 Data Peserta'!E4:E, \"*Single*\", '👥 Data Peserta'!G4:G)"],
     ["Couple (2 Orang)", "=COUNTIF('👥 Data Peserta'!E4:E, \"*Couple*\")", "=SUMIF('👥 Data Peserta'!E4:E, \"*Couple*\", '👥 Data Peserta'!G4:G)"],
     ["Little Family (3 Orang)", "=COUNTIF('👥 Data Peserta'!E4:E, \"*Little Family*\")", "=SUMIF('👥 Data Peserta'!E4:E, \"*Little Family*\", '👥 Data Peserta'!G4:G)"],
-    ["Squad Family (4 Orang)", "=COUNTIF('👥 Data Peserta'!E4:E, \"*Squad Family*\")", "=SUMIF('👥 Data Peserta'!E4:E, \"*Squad Family*\", '👥 Data Peserta'!G4:G)"]
+    ["Squad Family (4 Orang)", "=COUNTIF('👥 Data Peserta'!E4:E, \"*Squad Family*\")", "=SUMIF('👥 Data Peserta'!E4:E, \"*Squad Family*\", '👥 Data Peserta'!G4:G)"],
+    ["Squad Plus (5+ Orang)", "=COUNTIF('👥 Data Peserta'!E4:E, \"*Squad Plus*\")", "=SUMIF('👥 Data Peserta'!E4:E, \"*Squad Plus*\", '👥 Data Peserta'!G4:G)"]
   ];
-  sheet.getRange("G15:I18").setValues(pkgRows)
+  sheet.getRange("G15:I19").setValues(pkgRows)
     .setFontFamily("Arial").setFontSize(9).setVerticalAlignment("middle");
-  sheet.getRange("G15:G18").setHorizontalAlignment("left");
-  sheet.getRange("H15:H18").setHorizontalAlignment("center");
-  sheet.getRange("I15:I18").setHorizontalAlignment("right").setNumberFormat('"Rp"#,##0');
-  sheet.getRange("G13:I18").setBorder(true, true, true, true, true, true, "#cbd5e1", SpreadsheetApp.BorderStyle.SOLID);
+  sheet.getRange("G15:G19").setHorizontalAlignment("left");
+  sheet.getRange("H15:H19").setHorizontalAlignment("center");
+  sheet.getRange("I15:I19").setHorizontalAlignment("right").setNumberFormat('"Rp"#,##0');
+  sheet.getRange("G13:I19").setBorder(true, true, true, true, true, true, "#cbd5e1", SpreadsheetApp.BorderStyle.SOLID);
 
   // -------------------------------------------------------------
   // TOMBOL NAVIGASI & FOOTER INFORMASI

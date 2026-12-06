@@ -4219,6 +4219,19 @@
               priceUnit: "/4 orang",
               defaultCount: 4,
               checked: false
+            },
+            {
+              name: "Lovetrail Squad Plus",
+              value: "Lovetrail Squad Plus (155K/org - Rombongan 5+ Orang)",
+              badge: "155K / org",
+              desc: "Keluarga Besar / Rombongan • Mulai 5+ Orang (Otomatis × Jumlah Peserta)",
+              price: 155000,
+              perPerson: true,
+              minCount: 5,
+              priceDisplay: "155K/org",
+              priceUnit: "/orang (min. 5)",
+              defaultCount: 5,
+              checked: false
             }
           ]
         }
@@ -4683,6 +4696,15 @@
         }
       });
 
+      function calculatePackageFullPrice(pkg, explorerCount) {
+        if (!pkg || !pkg.price) return 0;
+        if (pkg.perPerson) {
+          var count = Math.max(explorerCount || pkg.defaultCount || 5, pkg.minCount || 5);
+          return pkg.price * count;
+        }
+        return pkg.price;
+      }
+
       function updateQrisAmountDisplay() {
         var ticket = getSelectedTicket();
         var evt = currentEventKey ? EVENTS_DATA[currentEventKey] : null;
@@ -4707,7 +4729,11 @@
           var val = ticket.value;
           var pkg = evt.packages.find(function (p) { return p.value === val; });
           if (pkg && pkg.price) {
-            var fullPrice = pkg.price;
+            var currentCardCount = (typeof explorerContainer !== "undefined" && explorerContainer)
+              ? explorerContainer.querySelectorAll(".explorer-card").length
+              : (pkg.defaultCount || 1);
+            var effectiveCount = pkg.perPerson ? Math.max(currentCardCount, pkg.minCount || 5) : (pkg.defaultCount || 1);
+            var fullPrice = calculatePackageFullPrice(pkg, currentCardCount);
             var dpPrice = Math.round(fullPrice * 0.5);
             var sisaPrice = fullPrice - dpPrice;
 
@@ -4721,15 +4747,19 @@
             if (dpNoticeRemaining) dpNoticeRemaining.textContent = sisaFormatted;
             if (qrisDpRemainingVal) qrisDpRemainingVal.textContent = sisaFormatted;
 
+            var perPersonInfo = pkg.perPerson
+              ? (effectiveCount + " Orang × Rp " + pkg.price.toLocaleString("id-ID"))
+              : ((pkg.badge || pkg.priceDisplay || "") + " • " + (pkg.desc || ""));
+
             if (currentPaymentScheme === "DP") {
               if (qrisLabel) qrisLabel.textContent = "Nominal Transfer QRIS Sekarang (DP 50%):";
               if (qrisTotal) qrisTotal.textContent = dpFormatted;
-              if (qrisSub) qrisSub.textContent = "Paket: " + pkg.name + " • Uang Muka DP 50% (Total Tagihan Paket: " + fullFormatted + ")";
+              if (qrisSub) qrisSub.textContent = "Paket: " + pkg.name + (pkg.perPerson ? " (" + perPersonInfo + ")" : "") + " • Uang Muka DP 50% (Total Tagihan Paket: " + fullFormatted + ")";
               if (reminder) reminder.classList.remove("hide");
             } else {
               if (qrisLabel) qrisLabel.textContent = "Total Tagihan Registrasi (Lunas 100%):";
               if (qrisTotal) qrisTotal.textContent = fullFormatted;
-              if (qrisSub) qrisSub.textContent = "Paket: " + pkg.name + " (" + (pkg.badge || pkg.priceDisplay || "") + " • " + (pkg.desc || "") + ")";
+              if (qrisSub) qrisSub.textContent = "Paket: " + pkg.name + " (" + perPersonInfo + ")";
               if (reminder) reminder.classList.add("hide");
             }
             return;
@@ -4952,6 +4982,7 @@
         if (card) {
           card.remove();
           renumberCards();
+          updateQrisAmountDisplay();
         }
       };
 
@@ -4960,6 +4991,7 @@
         var newCard = createExplorerCard(currentCount + 1);
         explorerContainer.appendChild(newCard);
         renumberCards();
+        updateQrisAmountDisplay();
         newCard.scrollIntoView({ behavior: "smooth", block: "center" });
       });
 
@@ -5279,9 +5311,13 @@
         // Hitung rincian pembayaran DP atau Lunas
         var ticket = getSelectedTicket();
         var selectedPkg = (evt && evt.packages && ticket) ? evt.packages.find(function (p) { return p.value === ticket.value; }) : null;
-        var fullPrice = selectedPkg ? selectedPkg.price : 0;
+        var fullPrice = calculatePackageFullPrice(selectedPkg, explorerList.length);
         var dpPrice = Math.round(fullPrice * 0.5);
         var sisaPrice = fullPrice - dpPrice;
+        var paketLabelFinal = selectedPkg && selectedPkg.perPerson
+          ? (selectedPkg.name + " (" + explorerList.length + " Orang • Rp " + fullPrice.toLocaleString("id-ID") + ")")
+          : (ticket ? ticket.value : "Paket Trekking");
+        if ($("passTk")) $("passTk").textContent = paketLabelFinal;
 
         var isDp = (currentPaymentScheme === "DP");
         var nominalStr = isDp ? ("Rp " + dpPrice.toLocaleString("id-ID")) : ("Rp " + fullPrice.toLocaleString("id-ID"));
@@ -5321,7 +5357,7 @@
           kodeRegistrasi: randomCode,
           eventNama: evt.eventNameDisplay,
           eventKey: currentEventKey,
-          paketTrekking: (getSelectedTicket() ? getSelectedTicket().value : "Paket Trekking"),
+          paketTrekking: paketLabelFinal,
           skemaPembayaran: skemaStr,
           nominalBayar: nominalStr,
           sisaPelunasan: sisaStr,
